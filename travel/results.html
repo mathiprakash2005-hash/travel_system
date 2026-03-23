@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Results - Travel Guide</title>
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 0;
+            background-color: #f9f9f9;
+        }
+        #map {
+            width: 100%;
+            height: 400px;
+            margin-bottom: 20px;
+        }
+        .container {
+            width: 90%;
+            max-width: 800px;
+            margin: 20px auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
+        }
+        .places-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .card {
+            width: 250px;
+            border-radius: 15px;
+            overflow: hidden;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            transition: transform 0.3s, box-shadow 0.3s;
+            background: #FFE0B2;
+            color: #4E342E;
+            padding: 15px;
+            text-align: center;
+        }
+        .card:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.3);
+        }
+        .card button {
+            background-color: #ff7043;
+            color: white;
+            padding: 8px 12px;
+            border: none;
+            cursor: pointer;
+            border-radius: 5px;
+            font-size: 1rem;
+            margin-top: 10px;
+        }
+        .card button:hover {
+            background-color: #e64a19;
+        }
+        .selected {
+            background-color: #ffcc80 !important;
+        }
+        #itinerary-section {
+            display: none;
+            margin-top: 20px;
+        }
+        ul {
+            list-style-type: none;
+            padding: 0;
+        }
+        li {
+            background: #FFE0B2;
+            padding: 10px;
+            margin: 5px;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+        button {
+            background-color: #ff7043;
+            color: white;
+            padding: 10px 15px;
+            border: none;
+            cursor: pointer;
+            border-radius: 5px;
+            font-size: 1rem;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #e64a19;
+        }
+        .view {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 15px;
+        }
+        .manual-input {
+            margin-top: 20px;
+        }
+        .manual-input input {
+            padding: 10px;
+            font-size: 1rem;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            width: 200px;
+        }
+        .remove-btn
+        {
+            gap:100px
+        }
+    </style>
+</head>
+<body>
+    <h2>Top Tourist Places in <span id="destinationName">Your Location</span></h2>
+
+    <div class="container">
+        <div id="map"></div>
+    </div>
+
+    <h3>Recommended Places:</h3>
+    <div id="places-section" class="places-container"></div>
+    <div class="view">
+        <button id="generate-itinerary">Generate Itinerary</button>
+        <button id="reset-view">Reset View</button>
+    </div>
+
+    <div class="manual-input">
+        <input type="text" id="manual-place" placeholder="Add a familiar place">
+        <button id="add-manual-place">Add Place</button>
+    </div>
+
+    <div id="itinerary-section">
+        <h3>Your Itinerary:</h3>
+        <ul id="itinerary-list"></ul>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const destination = urlParams.get('destination');
+
+        let initialLat, initialLon;
+
+        if (destination) {
+            document.getElementById('destinationName').innerText = destination;
+            fetchLocation(destination);
+        }
+
+        var map = L.map('map').setView([10.99, 76.96], 12);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        let selectedPlaces = [];
+        let markerGroup = L.layerGroup().addTo(map);
+
+        function fetchLocation(destination) {
+            fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${destination}`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.length > 0) {
+                    initialLat = parseFloat(data[0].lat);
+                    initialLon = parseFloat(data[0].lon);
+                    map.setView([initialLat, initialLon], 14);
+                    markerGroup.clearLayers();
+                    L.marker([initialLat, initialLon]).addTo(markerGroup).bindPopup(`<b>${destination}</b>`).openPopup();
+                    fetchTouristPlaces(initialLat, initialLon);
+                } else {
+                    alert("No places found. Try a different location.");
+                }
+            });
+        }
+
+        function fetchTouristPlaces(lat, lon) {
+            const query = `
+                [out:json];
+                (
+                    node(around:5000, ${lat}, ${lon})["tourism"="viewpoint"];
+                    node(around:5000, ${lat}, ${lon})["tourism"="theme_park"];
+                    node(around:5000, ${lat}, ${lon})["natural"="waterfall"];
+                    node(around:5000, ${lat}, ${lon})["tourism"="attraction"];
+                    node(around:5000, ${lat}, ${lon})["historic"];
+                    node(around:5000, ${lat}, ${lon})["leisure"="park"];
+                    node(around:5000, ${lat}, ${lon})["natural"="lake"];
+                    node(around:5000, ${lat}, ${lon})["tourism"="museum"];
+                );
+                out body;
+            `;
+
+            fetch("https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query))
+            .then(response => response.json())
+            .then(data => {
+                let places = data.elements
+                    .map(el => ({
+                        name: el.tags.name || null,
+                        lat: el.lat,
+                        lon: el.lon,
+                        type: el.tags.tourism || el.tags.historic || el.tags.natural || el.tags.leisure
+                    }))
+                    .filter(el => el.name);
+
+                displayPlaces(places.slice(0, 11)); // Display 11 places
+            });
+        }
+
+        function displayPlaces(places) {
+            const placesSection = document.getElementById('places-section');
+            placesSection.innerHTML = '';
+
+            places.forEach(place => {
+                const card = document.createElement('div');
+                card.classList.add('card');
+                card.innerHTML = `<h4>${place.name}</h4><button class="add-btn">Add</button>`;
+
+                card.querySelector('.add-btn').addEventListener('click', function () {
+                    card.classList.toggle('selected');
+                    if (card.classList.contains('selected')) {
+                        selectedPlaces.push(place.name);
+                    } else {
+                        selectedPlaces = selectedPlaces.filter(item => item !== place.name);
+                    }
+                });
+
+                card.addEventListener('click', function () {
+                    L.marker([place.lat, place.lon]).addTo(markerGroup).bindPopup(`<b>${place.name}</b>`).openPopup();
+                });
+
+                placesSection.appendChild(card);
+            });
+        }
+
+        document.getElementById('generate-itinerary').addEventListener('click', function () {
+    if (selectedPlaces.length > 0) {
+        document.getElementById('itinerary-section').style.display = 'block';
+        const itineraryList = document.getElementById('itinerary-list');
+        itineraryList.innerHTML = '';
+
+        selectedPlaces.forEach((place, index) => {
+            const li = document.createElement('li');
+            li.innerHTML = `${place} <button class="remove-btn" data-index="${index}">Remove</button>`;
+            itineraryList.appendChild(li);
+        });
+
+        document.querySelectorAll('.remove-btn').forEach(button => {
+            button.addEventListener('click', function () {
+                const index = this.getAttribute('data-index');
+                selectedPlaces.splice(index, 1);
+                this.parentElement.remove();
+             // Remove the item from the UI
+            });
+        });
+
+    } else {
+        alert("Please select at least one place.");
+    }
+});
+
+
+        document.getElementById('reset-view').addEventListener('click', function () {
+            map.setView([initialLat, initialLon], 14);
+        });
+
+        document.getElementById('add-manual-place').addEventListener('click', function () {
+            const manualPlace = document.getElementById('manual-place').value.trim();
+            if (manualPlace) {
+                selectedPlaces.push(manualPlace);
+                document.getElementById('manual-place').value = '';
+                alert(`${manualPlace} added to your itinerary.`);
+            } else {
+                alert("Please enter a place name.");
+            }
+        });
+    </script>
+</body>
+</html>
